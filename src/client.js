@@ -274,6 +274,7 @@ function entryRow(entry) {
   const eye = icon("eye", "Reveal password", "", () => { const show = password.type === "password"; reveal(show); if (show) password.focus({ preventScroll: true }); });
   pwCell.append(password, eye,
     icon("gen", "Generate a new password", "", () => {
+      if (entry.password && !confirm(`Replace password for “${entry.service || "unnamed entry"}”?`)) return;
       const random = crypto.getRandomValues(new Uint8Array(24));
       password.value = [...random].map(x => ALPHABET[x % ALPHABET.length]).join("");
       entry.password = password.value; reveal(true); markDirty(); toast("Password generated — not saved yet");

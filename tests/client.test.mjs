@@ -10,11 +10,15 @@ import { strongCredentials as coreStrongCredentials } from "../src/migration-cor
 const SERVED_HTML = "<html><head></head><body><main>served page</main><script>/* app */</script></body></html>";
 
 function stubElement(id) {
+  const children = [];
+  const listeners = {};
   return {
-    id, value: "", textContent: "", className: "", hidden: false, disabled: false, type: "text",
-    style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-    setAttribute() {}, removeAttribute() {}, replaceChildren() {}, append() {}, focus() {},
-    select() {}, close() {}, showModal() {}, click() {}, addEventListener() {},
+    id, value: "", textContent: "", title: "", className: "", hidden: false, disabled: false, type: "text",
+    children, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute() {}, removeAttribute() {}, replaceChildren() {}, append(...nodes) { children.push(...nodes); }, focus() {},
+    select() {}, close() {}, showModal() {},
+    click() { for (const fn of listeners.click || []) fn({ currentTarget: this }); },
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
     querySelector: () => stubElement("child"), querySelectorAll: () => [],
     set onclick(_v) {}, get onclick() { return null; },
     set oninput(_v) {}, get oninput() { return null; }
@@ -47,7 +51,7 @@ async function loadClient() {
   globalThis.URL.createObjectURL = blob => { const key = `blob:${objectUrls.size}`; objectUrls.set(key, blob); return key; };
   globalThis.URL.revokeObjectURL = () => {};
   const source = readFileSync(new URL("../src/client.js", import.meta.url), "utf8");
-  const exposed = "\nexport { exportVault, importVault, saveApp, encrypt, decrypt, validDocument, unb64, b64, strongCredentials, state, hkdf, derive, PRISTINE_HTML, download, wrapQuickKeys, unwrapQuickRecord, keySet };\n";
+  const exposed = "\nexport { exportVault, importVault, saveApp, encrypt, decrypt, validDocument, unb64, b64, strongCredentials, state, hkdf, derive, PRISTINE_HTML, download, wrapQuickKeys, unwrapQuickRecord, keySet, entryRow };\n";
   const module = await import(`data:text/javascript;base64,${Buffer.from(source + exposed).toString("base64")}`);
   /* download() routes its bytes through URL.createObjectURL, so objectUrls holds every saved file. */
   return { module, objectUrls, elements };
@@ -149,4 +153,44 @@ test("document bounds reject oversized fields and duplicate entry ids", async ()
   assert.throws(() => module.validDocument({ format: 1, entries: [{ id: "a", service: "", username: "", password: "", note: "" }, { id: "a", service: "", username: "", password: "", note: "" }] }), /Invalid vault entry/);
   assert.throws(() => module.validDocument({ format: 2, entries: [] }), /Invalid vault document/);
   assert.throws(() => module.validDocument({ format: 1, entries: new Array(1001).fill({ id: "a", service: "", username: "", password: "", note: "" }) }), /Invalid vault document/);
+});
+
+test("generating a new password asks for confirmation only when replacing an existing password", async t => {
+  const { module } = await loadClient();
+  t.after(() => {
+    clearTimeout(module.state.lockTimer);
+    clearTimeout(document.getElementById("toast").timer);
+  });
+  const findByTitle = (node, title) => {
+    if (node.title === title) return node;
+    for (const child of node.children || []) { const found = findByTitle(child, title); if (found) return found; }
+    return null;
+  };
+  const prompts = [];
+  let confirmResult = false;
+  globalThis.confirm = message => { prompts.push(message); return confirmResult; };
+
+  /* Empty password: generates immediately without prompting. */
+  const freshEntry = { id: "1", service: "Example", username: "u", password: "", note: "" };
+  const freshGen = findByTitle(module.entryRow(freshEntry), "Generate a new password");
+  freshGen.click();
+  assert.equal(prompts.length, 0);
+  assert.equal(freshEntry.password.length, 24);
+
+  /* Existing password + cancel: prompts and keeps the existing password untouched. */
+  module.state.dirty = false;
+  const existing = { id: "2", service: "Bank", username: "u", password: "keep-me-password", note: "" };
+  const existingGen = findByTitle(module.entryRow(existing), "Generate a new password");
+  existingGen.click();
+  assert.deepEqual(prompts, ["Replace password for “Bank”?"]);
+  assert.equal(existing.password, "keep-me-password");
+  assert.equal(module.state.dirty, false);
+
+  /* Existing password + confirm: replaces the password and marks dirty. */
+  confirmResult = true;
+  existingGen.click();
+  assert.equal(prompts.length, 2);
+  assert.notEqual(existing.password, "keep-me-password");
+  assert.equal(existing.password.length, 24);
+  assert.equal(module.state.dirty, true);
 });

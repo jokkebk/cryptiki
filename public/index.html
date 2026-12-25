@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-v5Rh7yO+lIPOC8eMBiPHqLDNnUsl+woCosBfWzspmOs='; style-src 'sha256-PVc8nGzyTzxs0D4KfYtkqpzo4TXGKOjYOOONGsitrbU='; connect-src 'self' https://cryptiki.com; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"><title>Cryptiki v3</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-aoppabl/pZ+logRHPdtu0JzsbtTV16LdRZctM6Swg1o='; style-src 'sha256-PVc8nGzyTzxs0D4KfYtkqpzo4TXGKOjYOOONGsitrbU='; connect-src 'self' https://cryptiki.com; img-src data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"><title>Cryptiki v3</title>
 <style>
 /* Light palette: warm paper. Dark palette below. Theme follows the OS; the header
    toggle overrides it for this session only — nothing is written to browser storage. */
@@ -1508,6 +1508,7 @@ function entryRow(entry) {
   const eye = icon("eye", "Reveal password", "", () => { const show = password.type === "password"; reveal(show); if (show) password.focus({ preventScroll: true }); });
   pwCell.append(password, eye,
     icon("gen", "Generate a new password", "", () => {
+      if (entry.password && !confirm(`Replace password for “${entry.service || "unnamed entry"}”?`)) return;
       const random = crypto.getRandomValues(new Uint8Array(24));
       password.value = [...random].map(x => ALPHABET[x % ALPHABET.length]).join("");
       entry.password = password.value; reveal(true); markDirty(); toast("Password generated — not saved yet");
